@@ -1,0 +1,6 @@
+{
+    "name": "tally-table",
+    "private": true,
+    "scripts": { "test": "node tests/run.js" },
+    "devDependencies": { "playwright": "^1" }
+}
