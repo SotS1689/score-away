@@ -1,7 +1,7 @@
 {
     "id": "./",
-    "name": "Tally Table",
-    "short_name": "Tally Table",
+    "name": "Score Away",
+    "short_name": "Score Away",
     "description": "Keep score for any game, up to 12 players.",
     "start_url": "./",
     "scope": "./",

@@ -1,4 +1,4 @@
-# Tally Table
+# Score Away
 
 A score keeper for any game, for 1 to 12 players. A web app that installs on Android and iPhone and works without internet.
 
@@ -19,10 +19,9 @@ Then open http://localhost:8000.
     npx playwright install chromium webkit
     npm test
 
-## Publish (only when the pastor says so)
+## Publishing
 
-Make the GitHub repository public and turn on GitHub Pages for `main`, root folder.
-The address is then https://taylordrummond.org/tally-table/.
-Also add it to the home page (SotS1689.github.io).
+GitHub Pages serves `main` (root folder) at https://taylordrummond.org/score-away/.
+A push publishes it. **After changing any app file, raise the version number in `sw.js`** so installed copies update.
 
-**After changing any app file, raise the version number in `sw.js`** so installed copies update.
+Saved data still uses the keys `tallytable.*` (the first working name). Don't rename them: scores would be lost.

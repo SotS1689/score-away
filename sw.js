@@ -1,5 +1,5 @@
 // Offline support. Bump VERSION whenever any file below changes.
-const PREFIX = "tally-table-";        // only ever delete our own caches: the domain is shared
+const PREFIX = "score-away-";        // only ever delete our own caches: the domain is shared
 const VERSION = PREFIX + "v2";
 const FILES = [
     "./", "index.html", "style.css", "app.js", "manifest.webmanifest",

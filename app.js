@@ -1,6 +1,6 @@
 "use strict";
 
-const KEY = "tallytable.data";          // prefixed: every app on taylordrummond.org shares storage
+const KEY = "tallytable.data";          // prefixed (shared domain); keeps the first name so saved scores carry over
 const MAX_PLAYERS = 12;
 const MAX_SCORE = 999999999;
 const GROUP_MS = 4000;                  // quick taps on one player count as one entry
@@ -727,28 +727,62 @@ function setupSheet() {
     });
 }
 
+// ---- Putting it on the home screen --------------------------------------------
+const CAN_INSTALL = true;       // off in the private try-out copy, which cannot be installed
 let installPrompt = null;
 const installed = () => navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const agent = navigator.userAgent;
+const isIOS = /iPad|iPhone|iPod/.test(agent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/.test(agent);
+// Links opened inside Facebook, Instagram and the like cannot add to the home screen
+const inApp = /FBAN|FBAV|Instagram|Line\/|; wv\)/.test(agent);
 
+function showInstallBar() {
+    $("install-bar").hidden = !CAN_INSTALL || installed() || store.get("installDismissed", false) || !(isIOS || isAndroid || installPrompt);
+    $("install-go").textContent = installPrompt ? "Install" : "Show me how";
+}
+async function install() {
+    if (!installPrompt) return installSheet();
+    const prompt = installPrompt;       // the browser lets each one be used once
+    installPrompt = null;
+    closeSheet();
+    await prompt.prompt();
+    showInstallBar();
+}
 window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     installPrompt = e;
+    showInstallBar();
     redraw?.();
 });
 window.addEventListener("appinstalled", () => {
     installPrompt = null;
+    store.set("installDismissed", true);
+    $("install-bar").hidden = true;
     track("app_installed");
-    redraw?.();
+    closeSheet();
+    toast("Installed. Open it from your home screen.");
 });
 
+const SHARE_ICON = '<svg class="inline-icon" viewBox="0 0 24 24" aria-label="Share"><path d="M12 15V3M8 6.5L12 3l4 3.5M7 10H5v11h14V10h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+/** A line of instructions; {share} becomes a picture of the iPhone Share button. */
+function step(text) {
+    const li = h("li");
+    text.split("{share}").forEach((part, i) => {
+        if (i) li.insertAdjacentHTML("beforeend", SHARE_ICON);     // our own fixed drawing
+        li.append(part);
+    });
+    return li;
+}
 function installSheet() {
-    openSheet("Install on your phone", () => h("div", { class: "stack" },
-        h("p", null, isIOS ? "On iPhone or iPad:" : "On Android:"),
-        h("ol", null, (isIOS
-            ? ["Open this page in Safari.", "Tap the Share button (a square with an arrow pointing up).", "Scroll down and tap Add to Home Screen.", "Tap Add."]
-            : ["Open this page in Chrome.", "Tap the ⋮ menu at the top right.", "Tap Add to Home screen, then Install."]).map((s) => h("li", null, s))),
-        h("p", { class: "muted" }, "The installed app keeps its own scores, so install first, then start your game.")));
+    const steps = inApp
+        ? ["This page is open inside another app, which cannot install it.", `Open the menu (⋯ or ⋮) and choose Open in ${isIOS ? "Safari" : "Chrome"}.`, "Then tap Install or Show me how again."]
+        : isIOS
+            ? ["Tap the Share button {share} at the bottom of Safari (at the top on iPad). If you only see ⋯, tap that first, then Share.", "Scroll down the list and tap Add to Home Screen.", "Tap Add at the top right.", "Close Safari and open Score Away from your home screen."]
+            : ["Tap the ⋮ menu at the top right of Chrome.", "Tap Add to Home screen (or Install app).", "Tap Install.", "Open Score Away from your home screen."];
+    openSheet("Put it on your home screen", () => h("div", { class: "stack" },
+        h("ol", { class: "steps" }, steps.map(step)),
+        h("p", { class: "muted" }, "Install first, then start your game: the installed app keeps its own scores.")));
 }
 
 function menuSheet() {
@@ -760,15 +794,7 @@ function menuSheet() {
         h("button", { class: "btn", onclick: setupSheet }, "Game setup"),
         h("button", { class: "btn", onclick: boardsSheet }, "Scoreboards"),
         h("button", { class: "btn", onclick: settingsSheet }, "Settings & about"),
-        !installed() && h("button", {
-            class: "btn", onclick: async () => {
-                if (!installPrompt) return installSheet();
-                const prompt = installPrompt;
-                installPrompt = null;
-                closeSheet();
-                await prompt.prompt();
-            },
-        }, "Install app")));
+        CAN_INSTALL && !installed() && h("button", { class: "btn", onclick: install }, "Install app")));
 }
 
 function settingsSheet() {
@@ -784,7 +810,7 @@ function settingsSheet() {
         h("h2", null, "How to score"),
         h("p", null, "Drag your dot around the circle: clockwise adds, the other way takes away. Keep going for more than one lap. Tap a score or a dot to type a number, or to change a name or color."),
         h("p", { class: "muted" }, "Scores save on this phone as you go and work without internet."),
-        h("p", { class: "muted" }, "Privacy. Tally Table uses Google Analytics to count visits and see which features get used, so the app can be improved. You don't need an account, and nothing you type into the app is collected. Your data will never be sold or given away."),
+        h("p", { class: "muted" }, "Privacy. Score Away uses Google Analytics to count visits and see which features get used, so the app can be improved. You don't need an account, and nothing you type into the app is collected. Your data will never be sold or given away."),
         h("a", { class: "btn", href: "https://buymeacoffee.com/taylordrummond", target: "_blank", rel: "noopener", onclick: () => { track("support_click", { source: "about" }); supportDismiss("acted"); } }, "♥ Support")));
 }
 
@@ -859,6 +885,8 @@ supportCallout.querySelectorAll("[data-support]").forEach((el) => el.addEventLis
 
 // ---- Start --------------------------------------------------------------------
 $("undo").addEventListener("click", undo);
+$("install-go").addEventListener("click", install);
+$("install-close").addEventListener("click", () => { store.set("installDismissed", true); $("install-bar").hidden = true; });
 $("warning").addEventListener("click", () => warn(""));
 $("menu").addEventListener("click", menuSheet);
 $("title").addEventListener("click", boardsSheet);
@@ -880,6 +908,7 @@ window.addEventListener("storage", (e) => {
     render();
 });
 
+showInstallBar();
 render();
 applySettings();
 save();

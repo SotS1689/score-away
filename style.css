@@ -59,6 +59,13 @@ h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.05rem; }
 
 #warning { margin: 0 8px 4px; padding: 8px 12px; border: 2px solid var(--danger); border-radius: 10px; color: var(--danger); font-size: 0.9rem; }
 
+#install-bar { flex: none; display: flex; align-items: center; gap: 6px; margin: 0 6px 2px; padding: 2px 0 2px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 0.85rem; line-height: 1.2; }
+#install-bar span { flex: 1; min-width: 0; }
+#install-bar .btn { min-height: 40px; white-space: nowrap; }
+.steps { margin: 0; padding-left: 1.3em; }
+.steps li { margin-bottom: 10px; }
+.inline-icon { width: 1.4em; height: 1.4em; vertical-align: -0.35em; margin: 0 2px; color: var(--brand); }
+
 /* ---- The board: cards around a ring ---- */
 main { flex: 1; min-height: 0; position: relative; margin: 2px 6px 6px; }
 .card, #ring, .dot { position: absolute; }

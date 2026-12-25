@@ -12,17 +12,17 @@
 </script>
 <script>if (navigator.standalone) document.documentElement.classList.add("installed");</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Tally Table: score keeper for any game</title>
+<title>Score Away: score keeper for any game</title>
 <meta name="description" content="Keep score for any game, for up to 12 players. Free, works offline, installs on your phone.">
-<meta property="og:title" content="Tally Table">
+<meta property="og:title" content="Score Away">
 <meta property="og:description" content="Keep score for any game, for up to 12 players. Works offline.">
-<meta property="og:image" content="https://taylordrummond.org/tally-table/icons/share.png">
-<meta property="og:url" content="https://taylordrummond.org/tally-table/">
+<meta property="og:image" content="https://taylordrummond.org/score-away/icons/share.png">
+<meta property="og:url" content="https://taylordrummond.org/score-away/">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#10241d">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Tally Table">
+<meta name="apple-mobile-web-app-title" content="Score Away">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
@@ -34,7 +34,7 @@
     <a class="icon-btn" id="home" href="https://taylordrummond.org/" aria-label="Home: taylordrummond.org" title="taylordrummond.org">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </a>
-    <h1><button type="button" id="title" title="Switch scoreboard"><span id="title-text">Tally Table</span><span aria-hidden="true" class="caret">▾</span></button></h1>
+    <h1><button type="button" id="title" title="Switch scoreboard"><span id="title-text">Score Away</span><span aria-hidden="true" class="caret">▾</span></button></h1>
     <button type="button" class="icon-btn" id="undo" aria-label="Undo" title="Undo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
@@ -58,6 +58,11 @@
     </button>
 </header>
 <div id="warning" role="alert" hidden></div>
+<div id="install-bar" hidden>
+    <span>Put Score Away on your home screen</span>
+    <button type="button" class="btn primary" id="install-go">Install</button>
+    <button type="button" class="icon-btn" id="install-close" aria-label="Not now" title="Not now">✕</button>
+</div>
 <main id="board"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="sheet" aria-labelledby="sheet-title">
@@ -67,7 +72,7 @@
     </div>
     <div id="sheet-body"></div>
 </dialog>
-<noscript><p style="padding:16px">Tally Table needs JavaScript turned on.</p></noscript>
+<noscript><p style="padding:16px">Score Away needs JavaScript turned on.</p></noscript>
 <script src="app.js"></script>
 </body>
 </html>

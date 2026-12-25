@@ -22,13 +22,13 @@ let failures = 0, checks = 0;
 const ok = (cond, what) => { checks++; if (!cond) { failures++; console.log("  FAIL " + what); } };
 
 const phones = [
-    ["android-small", chromium, { viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }],
+    ["android-small", chromium, { userAgent: devices["Pixel 7"].userAgent, viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }],
     ["pixel-7", chromium, devices["Pixel 7"]],
     ["android-landscape", chromium, devices["Pixel 7 landscape"]],
     ["iphone-se-safari", webkit, devices["iPhone SE"]],
     ["iphone-14", webkit, devices["iPhone 14"]],
     ["iphone-14-landscape", webkit, devices["iPhone 14 landscape"]],
-    ["tiny-320", webkit, { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }],
+    ["tiny-320", webkit, { userAgent: devices["iPhone SE"].userAgent, viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }],
 ];
 
 const total = (page, i) => page.locator(".num").nth(i).textContent();
@@ -101,6 +101,33 @@ async function run(label, engine, options, base) {
     page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|googletagmanager/i.test(m.text())) errors.push(m.text()); });
     await page.goto(base);
     ok(await page.locator(".card").count() === 4, "starts with 4 players");
+
+    // the install offer on phones: visible, fits, explains itself, stays away once closed
+    ok(await page.locator("#install-bar").isVisible(), "install bar shows on a phone");
+    for (let n of [12, 4]) {
+        await setPlayers(page, n);
+        const bad = await boardProblems(page);
+        ok(!bad.length, `${n} players with install bar: ${bad.slice(0, 4).join("; ")}`);
+    }
+    await page.screenshot({ path: path.join(shots, `${label}-install-bar.png`) });
+    await page.getByRole("button", { name: "Show me how" }).click();
+    const help = await page.locator(".steps").textContent();
+    ok(engine === webkit ? /Safari/.test(help) && /Add to Home Screen/.test(help) : /Chrome/.test(help), "install steps suit the phone: " + help);
+    await page.screenshot({ path: path.join(shots, `${label}-install-help.png`) });
+    await page.click("#sheet-close");
+    if (engine === chromium) {
+        // what Chrome sends when it is ready to install
+        await page.evaluate(() => {
+            const e = new Event("beforeinstallprompt");
+            e.prompt = async () => { window.prompted = true; };
+            window.dispatchEvent(e);
+        });
+        await page.getByRole("button", { name: "Install", exact: true }).click();
+        ok(await page.evaluate(() => window.prompted === true), "Install button opens the browser's prompt");
+    }
+    await page.click("#install-close");
+    await page.reload();
+    ok(!(await page.locator("#install-bar").isVisible()), "install bar stays closed");
 
     // turning dots, grouping, undo, put back
     await turn(page, 0, 95);
