@@ -59,48 +59,45 @@ h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.05rem; }
 
 #warning { margin: 0 8px 4px; padding: 8px 12px; border: 2px solid var(--danger); border-radius: 10px; color: var(--danger); font-size: 0.9rem; }
 
-/* ---- The board ---- */
-main { flex: 1; min-height: 0; display: grid; gap: 6px; padding: 2px 6px 6px; grid-auto-rows: minmax(0, 1fr); }
-.tile {
-    position: relative; min-width: 0; min-height: 0; overflow: hidden;
-    border-radius: 14px; background: var(--c); color: var(--ink);
-    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+/* ---- The board: cards around a ring ---- */
+main { flex: 1; min-height: 0; position: relative; margin: 2px 6px 6px; }
+.card, #ring, .dot { position: absolute; }
+.card {
+    padding: 0; border: 0; overflow: hidden; border-radius: 12px; background: var(--c); color: var(--ink);
 }
+.card, .dot { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .face {
-    position: absolute; top: 50%; left: 50%;
-    display: grid; container-type: size;
-    grid-template: "name name name" auto "minus score plus" minmax(0, 1fr) / minmax(min(44px, 50%), 24%) minmax(0, 1fr) minmax(min(44px, 50%), 24%);
+    position: absolute; top: 50%; left: 50%; display: flex; flex-direction: column; padding: 2px 6px;
+    container-type: size;
 }
-.face button { border: 0; background: none; color: inherit; min-width: 0; padding: 0; }
-.name {
-    grid-area: name; justify-self: stretch; min-height: 28px; padding: 2px 8px !important;
-    font-weight: 700; font-size: clamp(0.8rem, 9cqmin, 1.25rem);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.step { min-height: 44px; font-size: clamp(1.7rem, 24cqmin, 3.4rem); font-weight: 400; line-height: 1; }
-.step.minus { grid-area: minus; }
-.step.plus { grid-area: plus; }
-.step:active { background: rgb(0 0 0 / 0.18) !important; }
+.name { flex: none; font-weight: 700; font-size: clamp(0.72rem, 16cqmin, 1.05rem); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .score {
-    grid-area: score; position: relative; touch-action: none;
-    display: flex; align-items: center; justify-content: center;
+    flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden;
     font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -0.02em;
 }
 .delta {
-    position: absolute; right: 6px; top: 3px; padding: 1px 7px; border-radius: 99px;
-    background: var(--ink); color: var(--c); font-size: 0.8rem; font-weight: 800; pointer-events: none;
+    position: absolute; right: 3px; bottom: 3px; padding: 0 6px; border-radius: 99px;
+    background: var(--ink); color: var(--c); font-size: 0.72rem; font-weight: 800; pointer-events: none;
     font-variant-numeric: tabular-nums;
 }
 .delta:empty { display: none; }
-/* Tall tiles (few players, or turned sideways): buttons go underneath */
-@container (max-aspect-ratio: 5/4) {
-    .name { grid-area: name; }
-    .score { grid-column: 1 / -1; grid-row: 2; }
-    .step { grid-row: 3; min-height: max(44px, 22cqh); background: rgb(0 0 0 / 0.08) !important; }
-    .step.minus { grid-column: 1 / -1; grid-row: 3; justify-self: start; width: 50%; }
-    .step.plus { grid-column: 1 / -1; grid-row: 3; justify-self: end; width: 50%; }
-    .delta { top: auto; bottom: calc(max(44px, 22cqh) + 2px); right: 4px; }
+@container (max-height: 70px) { .delta { display: none; } }   /* small cards: the ring shows it */
+#arc { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.track { fill: none; stroke: var(--line); }
+.dot {
+    padding: 0; border-radius: 50%; border: 3px solid var(--surface); background: var(--c); color: var(--ink);
+    font-weight: 800; font-size: 1.05rem; touch-action: none; cursor: grab;
+    box-shadow: 0 2px 5px rgb(0 0 0 / 0.35);
 }
+.turning .dot:not(.held) { opacity: 0.12; }
+.dot.held { z-index: 2; cursor: grabbing; transform: scale(1.15); }
+#hub {
+    position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; border-radius: 50%; overflow: hidden; pointer-events: none;
+}
+#hub strong { line-height: 1.05; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#hub span { max-width: 92%; font-size: 0.82rem; color: var(--text-2); overflow-wrap: anywhere; }
+#hub strong:empty, #hub span:empty { display: none; }
 
 /* ---- Toast: sits over the title only, so it never covers a tile or Undo ---- */
 #toast {

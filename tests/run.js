@@ -34,28 +34,50 @@ const phones = [
 const total = (page, i) => page.locator(".num").nth(i).textContent();
 const menu = async (page, item) => { await page.click("#menu"); await page.getByRole("button", { name: item, exact: true }).click(); };
 
-/** Every control on every tile must be visible, unclipped, unshared and big enough. */
-async function tileProblems(page) {
+/** Points along the ring for turning dot i by a number of degrees. */
+async function path_(page, i, degrees) {
+    const ring = await page.locator("#ring").boundingBox();
+    const dot = await page.locator(".dot").nth(i).boundingBox();
+    const cx = ring.x + ring.width / 2, cy = ring.y + ring.height / 2;
+    const x = dot.x + dot.width / 2 - cx, y = dot.y + dot.height / 2 - cy;
+    const r = Math.hypot(x, y), from = Math.atan2(y, x), steps = Math.ceil(Math.abs(degrees) / 12);
+    return Array.from({ length: steps + 1 }, (_, k) => {
+        const a = from + (degrees * k / steps) * Math.PI / 180;
+        return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+    });
+}
+async function turn(page, i, degrees, release = true) {
+    const pts = await path_(page, i, degrees);
+    await page.mouse.move(pts[0].x, pts[0].y);
+    await page.mouse.down();
+    for (const p of pts.slice(1)) await page.mouse.move(p.x, p.y);
+    if (release) await page.mouse.up();
+}
+
+/** Every card and dot must be on screen, apart from each other, big enough and tappable. */
+async function boardProblems(page) {
     return page.evaluate(() => {
         const out = [];
         if (document.documentElement.scrollWidth > innerWidth) out.push("sideways scroll");
-        document.querySelectorAll(".tile").forEach((t, i) => {
-            const r = t.getBoundingClientRect();
-            if (r.bottom > innerHeight + 1 || r.right > innerWidth + 1) out.push(`tile ${i + 1} off screen`);
-            for (const sel of [".name", ".minus", ".plus", ".score"]) {
-                const e = t.querySelector(sel), b = e.getBoundingClientRect();
-                if (b.left < r.left - 1 || b.top < r.top - 1 || b.right > r.right + 1 || b.bottom > r.bottom + 1) out.push(`tile ${i + 1} ${sel} clipped`);
-                const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-                if (!e.contains(hit)) out.push(`tile ${i + 1} ${sel} covered`);
-                const min = sel === ".name" ? 26 : sel === ".score" ? 28 : 40;
-                if (Math.min(b.width, b.height) < min) out.push(`tile ${i + 1} ${sel} small ${Math.round(b.width)}x${Math.round(b.height)}`);
+        const board = document.querySelector("#board").getBoundingClientRect();
+        const boxes = [...document.querySelectorAll(".card, .dot")].map((e) => ({ e, r: e.getBoundingClientRect(), dot: e.classList.contains("dot") }));
+        boxes.forEach(({ e, r, dot }, i) => {
+            const label = (dot ? "dot " : "card ") + e.getAttribute("aria-label").split(/[:']/)[0];
+            if (r.left < board.left - 2 || r.top < board.top - 2 || r.right > board.right + 2 || r.bottom > board.bottom + 2) out.push(label + " off board");
+            if (Math.min(r.width, r.height) < (dot ? 39.5 : 44)) out.push(`${label} small ${Math.round(r.width)}x${Math.round(r.height)}`);
+            if (!e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) out.push(label + " covered");
+            boxes.slice(i + 1).forEach((o) => {
+                if (dot && o.dot) {
+                    if (Math.hypot(r.x - o.r.x, r.y - o.r.y) < r.width - 0.5) out.push(label + " overlaps a dot");
+                } else if (r.left < o.r.right - 1 && o.r.left < r.right - 1 && r.top < o.r.bottom - 1 && o.r.top < r.bottom - 1) out.push(label + " overlaps a " + (o.dot ? "dot" : "card"));
+            });
+            if (!dot) {
+                const s = e.querySelector(".score"), n = s.firstChild;
+                if (n.offsetWidth > s.clientWidth + 2 || parseFloat(getComputedStyle(s).fontSize) > s.clientHeight + 2) out.push(label + " number does not fit");
             }
-            const s = t.querySelector(".score");
-            const range = document.createRange();
-            range.selectNodeContents(s.querySelector(".num"));
-            const n = range.getBoundingClientRect(), sb = s.getBoundingClientRect();
-            if (n.width > sb.width + 2 && n.height > sb.height + 2) out.push(`tile ${i + 1} number overflows`);
         });
+        const hub = document.querySelector("#hub"), big = hub.firstChild;
+        if (big.offsetWidth > hub.clientWidth + 2) out.push("middle number does not fit");
         return out;
     });
 }
@@ -78,56 +100,75 @@ async function run(label, engine, options, base) {
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|googletagmanager/i.test(m.text())) errors.push(m.text()); });
     await page.goto(base);
-    ok(await page.locator(".tile").count() === 4, "starts with 4 players");
+    ok(await page.locator(".card").count() === 4, "starts with 4 players");
 
-    // tapping, grouping, undo, put back
-    const plus = page.locator(".plus"), minus = page.locator(".minus");
-    for (let k = 0; k < 3; k++) await plus.first().tap();
-    await minus.nth(1).tap();
-    ok(await total(page, 0) === "3" && await total(page, 1) === "-1", "tap + and -");
-    ok(await page.evaluate(() => JSON.parse(localStorage["tallytable.data"]).boards[0].log.length) === 2, "quick taps group into one entry");
+    // turning dots, grouping, undo, put back
+    await turn(page, 0, 95);
+    await turn(page, 1, -35);
+    ok(await total(page, 0) === "3" && await total(page, 1) === "-1", `ring adds and takes: ${await total(page, 0)} ${await total(page, 1)}`);
+    ok(!(await page.locator("#sheet").isVisible()), "turning does not open the pad");
+    await turn(page, 1, -35);
+    ok(await page.evaluate(() => JSON.parse(localStorage["tallytable.data"]).boards[0].log.length) === 2, "quick turns of one dot group into one entry");
     await page.click("#undo");
     ok(await total(page, 1) === "0", "undo");
     await page.getByRole("button", { name: "Put back" }).click();
-    ok(await total(page, 1) === "-1", "put back");
+    ok(await total(page, 1) === "-2", "put back");
 
-    // number pad
-    await page.locator(".score").nth(2).tap();
+    await turn(page, 2, 30 * 30 + 5);
+    ok(await total(page, 2) === "30", "more than two laps, got " + await total(page, 2));
+    await turn(page, 2, -30 * 25 - 5);
+    ok(await total(page, 2) === "5", "back the other way, got " + await total(page, 2));
+    await turn(page, 3, 20);
+    ok(await total(page, 3) === "0" && !(await page.locator("#sheet").isVisible()), "a small wobble changes nothing");
+    await turn(page, 3, 215, false);
+    ok((await page.locator("#hub strong").textContent()) === "+7", "amount shows in the middle while turning");
+    await page.screenshot({ path: path.join(shots, `${label}-turning.png`) });
+    await page.mouse.up();
+    ok(await total(page, 3) === "7", "release adds it");
+
+    // a cancelled touch changes nothing
+    await turn(page, 3, 90, false);
+    await page.locator(".dot").nth(3).dispatchEvent("pointercancel", { pointerId: 1 });
+    await page.mouse.up();
+    ok(await total(page, 3) === "7", "cancel adds nothing, got " + await total(page, 3));
+    await page.locator(".dot").nth(3).focus();
+    await page.keyboard.press("ArrowRight");
+    ok(await total(page, 3) === "8", "arrow key");
+
+    // a real finger (Android): the page must not scroll or cancel the drag
+    if (engine === chromium) {
+        const cdp = await context.newCDPSession(page);
+        const pts = await path_(page, 0, -95);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [pts[0]] });
+        for (const p of pts.slice(1)) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [p] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        // tap another dot straight away: it must open the pad, with nothing typed by the same tap
+        await page.locator(".dot").nth(1).tap();
+        ok(await page.locator("#sheet").isVisible() && (await page.locator(".entry").textContent()) === "0", "tap right after a finger drag");
+        await page.click("#sheet-close");
+        ok(await total(page, 0) === "0", "touch drag, got " + await total(page, 0));
+    }
+
+    // number pad, from a dot and from a card
+    await page.locator(".dot").nth(2).tap();
     for (const d of "125") await page.locator(".pad").getByRole("button", { name: d, exact: true }).click();
     await page.getByRole("button", { name: "+ Add" }).click();
-    ok(await total(page, 2) === "125", "pad add");
-    await page.locator(".score").nth(2).tap();
+    ok(await total(page, 2) === "130", "pad add");
+    await page.locator(".card").nth(2).tap();
     for (const d of "40") await page.locator(".pad").getByRole("button", { name: d, exact: true }).click();
     await page.getByRole("button", { name: "− Subtract" }).click();
-    ok(await total(page, 2) === "85", "pad subtract");
-    await page.locator(".score").nth(2).tap();
+    ok(await total(page, 2) === "90", "pad subtract");
+    await page.locator(".card").nth(2).tap();
     await page.locator(".pad").getByRole("button", { name: "7", exact: true }).click();
     await page.getByRole("button", { name: "Set total to 7" }).click();
     ok(await total(page, 2) === "7", "pad set total");
 
-    // slide on a score, both directions, including a turned tile
-    const slide = async (i, dx, dy) => {
-        const b = await page.locator(".score").nth(i).boundingBox();
-        const x = b.x + b.width / 2, y = b.y + b.height / 2;
-        await page.mouse.move(x, y); await page.mouse.down();
-        await page.mouse.move(x + dx, y + dy, { steps: 8 }); await page.mouse.up();
-    };
-    await slide(3, 0, -95);
-    ok(await total(page, 3) === "5", "slide up adds 5, got " + await total(page, 3));
-    ok(!(await page.locator("#sheet").isVisible()), "slide does not open pad");
-    await slide(3, 0, 59);
-    ok(await total(page, 3) === "2", "slide down takes 3, got " + await total(page, 3));
-    await page.locator(".name").nth(3).tap();
-    await page.getByRole("button", { name: "→ Left side" }).click();
-    await page.click("#sheet-close");
-    await slide(3, 59, 0);
-    ok(await total(page, 3) === "5", "slide on turned tile follows the player, got " + await total(page, 3));
-
     // names survive as plain text; refresh keeps everything
-    await page.locator(".name").first().tap();
+    await page.locator(".card").first().tap();
+    await page.getByRole("button", { name: "Name, color and direction…" }).click();
     await page.getByRole("textbox", { name: "Player name" }).fill('<img src=x> Bartholomew');
     await page.click("#sheet-close");
-    ok(await page.locator(".tile img").count() === 0, "name not treated as HTML");
+    ok(await page.locator("#board img").count() === 0, "name not treated as HTML");
     const before = await page.locator(".num").allTextContents();
     await page.reload();
     ok(JSON.stringify(await page.locator(".num").allTextContents()) === JSON.stringify(before), "scores survive refresh");
@@ -149,12 +190,12 @@ async function run(label, engine, options, base) {
     // every player count lays out cleanly, also with every tile turned
     for (let n = 1; n <= 12; n++) {
         await setPlayers(page, n);
-        let bad = await tileProblems(page);
+        let bad = await boardProblems(page);
         ok(!bad.length, `${n} players: ${bad.slice(0, 4).join("; ")}`);
         if ([2, 4, 6, 8, 12].includes(n)) {
             await menu(page, "Players");
             await page.getByRole("button", { name: "Face around table" }).click();
-            bad = await tileProblems(page);
+            bad = await boardProblems(page);
             ok(!bad.length, `${n} players turned: ${bad.slice(0, 4).join("; ")}`);
             if (n === 12 || n === 4) await page.screenshot({ path: path.join(shots, `${label}-${n}-turned.png`) });
             await menu(page, "Players");
@@ -168,11 +209,11 @@ async function run(label, engine, options, base) {
 
     // huge scores still fit
     for (const i of [0, 11]) {
-        await page.locator(".score").nth(i).tap();
+        await page.locator(".card").nth(i).tap();
         for (const d of "9999999") await page.locator(".pad").getByRole("button", { name: d, exact: true }).click();
         await page.getByRole("button", { name: "− Subtract" }).click();
     }
-    let bad = await tileProblems(page);
+    let bad = await boardProblems(page);
     ok(!bad.length, "big numbers: " + bad.join("; "));
     await page.screenshot({ path: path.join(shots, `${label}-12.png`) });
 
@@ -198,10 +239,10 @@ async function run(label, engine, options, base) {
     // second scoreboard keeps the first one's scores; step and lowest-wins
     await menu(page, "Scoreboards");
     await page.getByRole("button", { name: "+ New scoreboard" }).click();
-    await page.getByLabel("Points per tap of + or −").fill("5");
+    await page.getByLabel("Points for each notch around the circle").fill("5");
     await page.getByLabel("Who wins").selectOption("low");
     await page.click("#sheet-close");
-    await page.locator(".plus").first().tap();
+    await turn(page, 0, 35);
     ok(await total(page, 0) === "5", "custom step");
     ok((await page.locator(".name").first().textContent()).indexOf("★") === -1, "lowest wins: higher score has no star");
     await page.click("#title");
@@ -213,7 +254,7 @@ async function run(label, engine, options, base) {
     await page.getByLabel("Appearance").selectOption("dark");
     await page.screenshot({ path: path.join(shots, `${label}-settings-dark.png`) });
     await page.click("#sheet-close");
-    await page.locator(".score").first().tap();
+    await page.locator(".card").first().tap();
     await page.screenshot({ path: path.join(shots, `${label}-pad-dark.png`) });
     await page.click("#sheet-close");
     await menu(page, "Settings & about");
@@ -237,7 +278,7 @@ async function run(label, engine, options, base) {
         await page.evaluate(() => navigator.serviceWorker.ready);
         await context.setOffline(true);
         await page.reload();
-        ok(await page.locator(".tile").count() === 12, "works offline");
+        ok(await page.locator(".card").count() === 12, "works offline");
         await context.setOffline(false);
         const cdp = await context.newCDPSession(page);
         const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");

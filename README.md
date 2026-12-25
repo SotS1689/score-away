@@ -2,8 +2,8 @@
 
 A score keeper for any game, for 1 to 12 players. A web app that installs on Android and iPhone and works without internet.
 
-- Tap + or −, slide up or down on a score, or tap a score to type a number.
-- Tap a name to change its color or turn its tile toward that player.
+- Drag your colored dot around the circle: clockwise adds, the other way takes away.
+- Tap a score or a dot to type a number, or to change the name, color or direction.
 - Menu: new game, players, score history, past games, game setup, several scoreboards.
 - Scores save on the phone after every change.
 

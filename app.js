@@ -186,114 +186,263 @@ function toast(text, action, run) {
     toastTimer = setTimeout(() => el.classList.remove("open"), 6000);
 }
 
-// ---- Board drawing ------------------------------------------------------------
-function columnsFor(n, w, ht) {
-    if (w <= ht) return n <= 3 ? 1 : 2;                 // upright: 4 is 2 by 2, 12 is 2 by 6
-    return n <= 3 ? n : Math.min(4, Math.ceil(n / 2));  // sideways: at most 4 across
-}
+// ---- Board drawing: score cards around a ring of colored dots ------------------
+const NOTCH = 30;                     // degrees of turning per step: 12 steps a lap
+const GAP = 6;
+let dots = [], cards = [], ringGeo = null, spin = null;
+
+const svg = (tag, attrs) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+};
+/** Point on the ring; degrees run clockwise from the top. */
+const polar = (c, r, deg) => [c + r * Math.sin(deg * Math.PI / 180), c - r * Math.cos(deg * Math.PI / 180)];
+const initial = (p) => (/^Player (\d+)$/.exec(p.name)?.[1]) || Array.from(p.name)[0].toUpperCase();
 
 function render() {
     const b = board();
+    spin = null;
     $("title-text").textContent = b.name;
-    const main = $("board");
-    main.replaceChildren(...b.players.map(tile));
+    cards = b.players.map((p) => h("button", { class: "card", color: p.color, onclick: () => padSheet(p.id) },
+        h("span", { class: "face" }, h("span", { class: "name" }), h("span", { class: "score" }, h("span", { class: "num" })), h("span", { class: "delta" }))));
+    dots = b.players.map((p) => dot(p));
+    const arc = svg("svg", { id: "arc", "aria-hidden": "true" });
+    const ring = h("div", { id: "ring" }, arc, h("div", { id: "hub", "aria-live": "polite" }, h("strong"), h("span")), dots);
+    $("board").replaceChildren(...cards, ring);
     layout();
     updateScores();
 }
 
-function layout() {
-    const main = $("board");
-    const n = board().players.length;
-    const cols = columnsFor(n, main.clientWidth, main.clientHeight);
-    main.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-    const tiles = [...main.children];
-    tiles.forEach((t) => (t.style.gridColumn = ""));
-    // A lone last tile spans the whole row
-    if (n % cols === 1 && cols > 1) tiles[n - 1].style.gridColumn = "1 / -1";
-    tiles.forEach((t) => {
-        const turn = Number(t.dataset.turn);
-        const side = turn === 90 || turn === 270;
-        const face = t.firstChild;
-        face.style.width = (side ? t.clientHeight : t.clientWidth) + "px";
-        face.style.height = (side ? t.clientWidth : t.clientHeight) + "px";
-        face.style.transform = `translate(-50%, -50%) rotate(${turn}deg)`;
-    });
-    tiles.forEach(fitScore);
+/** Where each card and the ring go. Upright: cards above and below. Sideways: left and right. */
+function places(n, w, ht) {
+    const boxes = [];
+    const first = Math.floor(n / 2), second = n - first;
+    const grid = (count, perRow, x, y, width, cardH) => {
+        const cw = (width - GAP * (perRow - 1)) / perRow;
+        for (let i = 0; i < count; i++) {
+            const row = Math.floor(i / perRow);
+            const inRow = Math.min(perRow, count - row * perRow);
+            const left = x + (width - inRow * cw - (inRow - 1) * GAP) / 2;
+            boxes.push({ x: left + (i - row * perRow) * (cw + GAP), y: y + row * (cardH + GAP), w: cw, h: cardH });
+        }
+    };
+    if (ht >= w) {
+        const per = n <= 2 ? 1 : n <= 4 ? 2 : 3;
+        const topRows = Math.ceil(first / per), bottomRows = Math.ceil(second / per);
+        const rows = topRows + bottomRows;
+        const cardH = Math.max(46, Math.min(96, (ht - w) / rows - GAP));
+        const size = Math.max(120, Math.min(w, ht - rows * (cardH + GAP) - GAP, 460));
+        const block = (r) => r * (cardH + GAP);
+        const spare = Math.max(0, ht - block(rows) - size);
+        const edge = Math.min(spare / 4, 40);
+        const width = Math.min(w, per === 1 ? 260 : 520), x = (w - width) / 2;
+        grid(first, per, x, edge, width, cardH);
+        grid(second, per, x, ht - edge - block(bottomRows) + GAP, width, cardH);
+        const top = edge + block(topRows), bottom = ht - edge - block(bottomRows);
+        // clockwise round the ring: top cards left to right, then bottom cards right to left
+        const seq = [...boxes.keys()].sort((i, j) => (i < first) !== (j < first) ? (i < first ? -1 : 1)
+            : (i < first ? boxes[i].x - boxes[j].x : boxes[j].x - boxes[i].x) || boxes[i].y - boxes[j].y);
+        return { boxes, seq, offset: -(first - 1) * 180 / n, ring: { x: (w - size) / 2, y: (top + bottom - size) / 2, size } };
+    }
+    const size = Math.max(120, Math.min(ht, w * 0.5, 460));
+    const side = (w - size) / 2 - GAP;
+    const column = (count, x) => {
+        if (!count) return;
+        const per = count > 3 ? 2 : 1;
+        const rows = Math.ceil(count / per);
+        const cardH = Math.min(110, (ht - GAP * (rows - 1)) / rows);
+        const width = Math.min(side, per === 1 ? 240 : 420);
+        grid(count, per, x + (side - width) / 2, (ht - rows * cardH - (rows - 1) * GAP) / 2, width, cardH);
+    };
+    column(first, 0);
+    column(second, w - side);
+    // left cards bottom to top, then right cards top to bottom
+    const seq = [...boxes.keys()].sort((i, j) => (i < first) !== (j < first) ? (i < first ? -1 : 1)
+        : (i < first ? boxes[j].y - boxes[i].y : boxes[i].y - boxes[j].y) || boxes[i].x - boxes[j].x);
+    return { boxes, seq, offset: 270 - (first - 1) * 180 / n, ring: { x: (w - size) / 2, y: (ht - size) / 2, size } };
 }
 
-function fitScore(t) {
-    const el = t.querySelector(".score");
+function layout() {
+    const main = $("board"), ring = $("ring");
+    if (!ring) return;
+    const b = board(), n = b.players.length;
+    const { boxes, seq, offset, ring: r } = places(n, main.clientWidth, main.clientHeight);
+    Object.assign(ring.style, { left: r.x + "px", top: r.y + "px", width: r.size + "px", height: r.size + "px" });
+    // Dots are spaced evenly, each on the side of the ring nearest its card
+    const c = r.size / 2;
+    const band = Math.max(44, Math.min(r.size * 0.2, 70));
+    const mid = c - band / 2 - 1;
+    const d = Math.min(band - 2, Math.max(40, 2 * Math.PI * mid / n - 4));
+    ringGeo = { c, mid, band, angle: [] };
+    seq.forEach((i, k) => {
+        const angle = offset + k * 360 / n;
+        const [x, y] = polar(c, mid, angle);
+        ringGeo.angle[i] = angle;
+        Object.assign(dots[i].style, { left: x - d / 2 + "px", top: y - d / 2 + "px", width: d + "px", height: d + "px" });
+    });
+    boxes.forEach((box, i) => {
+        Object.assign(cards[i].style, { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" });
+        const turn = b.players[i].turn, sideways = turn === 90 || turn === 270;
+        const face = cards[i].firstChild;
+        face.style.width = (sideways ? box.h : box.w) + "px";
+        face.style.height = (sideways ? box.w : box.h) + "px";
+        face.style.transform = `translate(-50%, -50%) rotate(${turn}deg)`;
+    });
+    $("hub").style.inset = band + 4 + "px";
+    $("arc").setAttribute("viewBox", `0 0 ${r.size} ${r.size}`);
+    drawArc();
+    cards.forEach(fitScore);
+}
+
+function fitScore(card) {
+    const el = card.querySelector(".score");
     const chars = Math.max(2, el.firstChild.textContent.length);
-    const size = Math.min(el.clientHeight * 0.85, (el.clientWidth - 4) / (chars * 0.6), 150);
-    el.style.fontSize = Math.max(14, size) + "px";
+    const size = Math.min(el.clientHeight * 0.9, (el.clientWidth - 4) / (chars * 0.6), 64);
+    el.style.fontSize = Math.max(11, size) + "px";
+}
+
+/** The track, plus the colored sweep behind a dot while it is being turned. */
+function drawArc() {
+    const { c, mid, band } = ringGeo;
+    const parts = [svg("circle", { cx: c, cy: c, r: mid, class: "track", "stroke-width": band })];
+    if (spin && spin.turned) {
+        const color = board().players[spin.i].color;
+        const paint = { fill: "none", stroke: color, "stroke-width": band - 8, "stroke-linecap": "round" };
+        const from = ringGeo.angle[spin.i], sweep = spin.turned;
+        if (Math.abs(sweep) >= 360) parts.push(svg("circle", { ...paint, cx: c, cy: c, r: mid, opacity: 0.6 }));
+        const part = Math.abs(sweep) >= 360 ? sweep % 360 : sweep;
+        const [x0, y0] = polar(c, mid, from), [x1, y1] = polar(c, mid, from + part);
+        parts.push(svg("path", { ...paint, d: `M${x0} ${y0}A${mid} ${mid} 0 ${Math.abs(part) > 180 ? 1 : 0} ${part > 0 ? 1 : 0} ${x1} ${y1}` }));
+    }
+    $("arc").replaceChildren(...parts);
+}
+
+/** The middle of the ring: large, and clear of the thumb. */
+function drawHub() {
+    const hub = $("hub");
+    if (!hub) return;
+    const b = board();
+    const [big, small] = hub.children;
+    const i = spin ? spin.i : fresh ? b.players.findIndex((p) => p.id === fresh.pid) : -1;
+    const p = b.players[i];
+    hub.style.transform = p ? `rotate(${p.turn}deg)` : "";
+    hub.style.color = "";
+    if (spin) {
+        const total = scoreOf(b.log, p.id);
+        big.textContent = spin.amount ? signed(spin.amount) : "±0";
+        small.textContent = `${p.name}: ${total.toLocaleString()} → ${clamp(total + spin.amount).toLocaleString()}`;
+    } else if (p && fresh.d) {
+        big.textContent = signed(fresh.d);
+        small.textContent = `${p.name}: ${scoreOf(b.log, p.id).toLocaleString()}`;
+    } else {
+        big.textContent = "";
+        small.textContent = b.log.length ? "" : "Drag your dot around the circle. Clockwise adds.";
+    }
+    // long numbers shrink to stay inside the ring
+    big.style.fontSize = Math.min(67, hub.clientWidth * 0.9 / (Math.max(3, big.textContent.length) * 0.58)) + "px";
 }
 
 function updateScores() {
     const b = board();
     const scores = b.players.map((p) => scoreOf(b.log, p.id));
     const best = b.lowWins ? Math.min(...scores) : Math.max(...scores);
-    const contest = b.log.length > 0 && scores.some((s) => s !== best);
-    [...$("board").children].forEach((t, i) => {
+    const contest = b.log.length > 0 && b.players.length > 1 && scores.filter((s) => s === best).length === 1;   // one clear leader
+    cards.forEach((card, i) => {
         const p = b.players[i];
         const text = scores[i].toLocaleString();
-        t.querySelector(".num").textContent = text;
-        t.querySelector(".name").textContent = (contest && scores[i] === best ? "★ " : "") + p.name;
-        t.querySelector(".score").setAttribute("aria-label", `${p.name}: ${text}. Change score`);
-        t.querySelector(".delta").textContent = fresh && fresh.pid === p.id && fresh.d ? signed(fresh.d) : "";
-        fitScore(t);
+        const changed = fresh && fresh.pid === p.id && fresh.d ? signed(fresh.d) : "";
+        card.querySelector(".num").textContent = text;
+        card.querySelector(".name").textContent = (contest && scores[i] === best ? "★ " : "") + p.name;
+        card.querySelector(".delta").textContent = changed;
+        card.setAttribute("aria-label", `${p.name}: ${text}. Type a number`);
+        dots[i].textContent = initial(p);
+        dots[i].setAttribute("aria-label", `${p.name}'s dot. Drag around the circle, or use the arrow keys`);
+        fitScore(card);
     });
     $("undo").disabled = b.log.length === 0;
+    drawHub();
 }
 
-function tile(p) {
-    const step = board().step;
-    const score = h("button", { class: "score" }, h("span", { class: "num" }), h("span", { class: "delta" }));
-    dial(score, p);
-    const el = h("div", { class: "tile", color: p.color },
-        h("div", { class: "face" },
-            h("button", { class: "name", onclick: () => playerSheet(p.id) }),
-            h("button", { class: "step minus", "aria-label": `Take ${step} from ${p.name}`, onclick: () => change(p.id, -board().step, true) }, "−"),
-            score,
-            h("button", { class: "step plus", "aria-label": `Add ${step} to ${p.name}`, onclick: () => change(p.id, board().step, true) }, "+")));
-    el.dataset.turn = p.turn;
-    return el;
-}
-
-/** Slide up or down on a score to dial a change; a plain tap opens the number pad. */
-function dial(el, p) {
-    let start = null, amount = 0, dragged = false;
-    const travel = (e) => {
-        // "up" means up as seen by the player the tile faces
-        const dx = e.clientX - start.x, dy = e.clientY - start.y;
-        return { 0: -dy, 90: dx, 180: dy, 270: -dx }[p.turn];
+/** A player's dot: drag it around the ring to add (clockwise) or take away. A tap types a number. */
+function dot(p) {
+    const el = h("button", { class: "dot", color: p.color });
+    const index = () => board().players.findIndex((x) => x.id === p.id);
+    let id = null, last = 0, total = 0, far = false, moved = false;
+    const bearing = (e) => {
+        const r = $("ring").getBoundingClientRect();
+        const x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+        // too near the middle the angle jumps wildly, so ignore it there
+        return Math.hypot(x, y) < r.width * 0.15 ? null : Math.atan2(x, -y) * 180 / Math.PI;
+    };
+    const finish = (keep) => {
+        if (id === null) return;
+        id = null;
+        const amount = spin ? spin.amount : 0;
+        spin = null;
+        $("ring").classList.remove("turning");
+        el.classList.remove("held");
+        place(0);
+        drawArc();
+        if (keep && amount) change(p.id, amount, true);
+        else updateScores();
+    };
+    // the held dot travels with the finger
+    const place = (turned) => {
+        const [x, y] = polar(ringGeo.c, ringGeo.mid, ringGeo.angle[index()] + turned);
+        const d = parseFloat(el.style.width);
+        el.style.left = x - d / 2 + "px";
+        el.style.top = y - d / 2 + "px";
     };
     el.addEventListener("pointerdown", (e) => {
-        if (!e.isPrimary || e.button > 0) return;
-        start = { x: e.clientX, y: e.clientY };
-        amount = 0;
-        dragged = false;
-        try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+        if (!e.isPrimary || e.button > 0 || spin) return;
+        id = e.pointerId;
+        last = bearing(e);
+        total = 0;
+        moved = false;
+        far = { x: e.clientX, y: e.clientY };
+        try { el.setPointerCapture(id); } catch { /* pointer already gone */ }
     });
     el.addEventListener("pointermove", (e) => {
-        if (!start) return;
-        const d = travel(e);
-        if (Math.abs(d) > 12) dragged = true;
-        if (!dragged) return;
-        amount = Math.trunc(d / 18) * board().step;
-        el.querySelector(".delta").textContent = amount ? signed(amount) : "±0";
+        if (e.pointerId !== id) return;
+        if (!moved && Math.hypot(e.clientX - far.x, e.clientY - far.y) < 10) return;
+        const now = bearing(e);
+        if (now === null) return;
+        if (last !== null) total += ((now - last + 540) % 360) - 180;
+        last = now;
+        if (!moved) {
+            moved = true;
+            $("toast").classList.remove("open");
+            $("ring").classList.add("turning");
+            el.classList.add("held");
+        }
+        const amount = Math.trunc(total / NOTCH + (total < 0 ? -1e-6 : 1e-6)) * board().step;
+        if (navigator.vibrate && spin && amount !== spin.amount) navigator.vibrate(5);
+        spin = { i: index(), turned: total, amount };
+        place(total);
+        drawArc();
+        drawHub();
+        cards[spin.i].querySelector(".delta").textContent = amount ? signed(amount) : "±0";
     });
-    el.addEventListener("pointerup", () => {
-        if (!start) return;
-        start = null;
-        if (!dragged) return;
-        if (amount) change(p.id, amount);
-        else updateScores();
+    // A tap is read from the finger lifting, not from "click": Android can swallow
+    // the click that comes right after a quick drag.
+    el.addEventListener("pointerup", (e) => {
+        if (e.pointerId !== id) return;
+        const tapped = !moved;
+        finish(true);
+        if (tapped) padSheet(p.id);
     });
-    el.addEventListener("pointercancel", () => { start = null; dragged = true; updateScores(); });
-    el.addEventListener("click", () => {
-        if (!dragged) padSheet(p.id);
-        dragged = false;
+    el.addEventListener("touchend", (e) => { if (e.cancelable) e.preventDefault(); });   // no late click on the pad that just opened
+    // a call, a locked screen or a system swipe: change nothing
+    el.addEventListener("pointercancel", (e) => { if (e.pointerId === id) finish(false); });
+    el.addEventListener("click", (e) => { if (e.detail === 0) padSheet(p.id); });   // Enter or screen reader
+    el.addEventListener("keydown", (e) => {
+        const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+        if (!dir) return;
+        e.preventDefault();
+        change(p.id, dir * board().step, true);
     });
+    return el;
 }
 
 // ---- Sheets -------------------------------------------------------------------
@@ -347,7 +496,8 @@ function padSheet(pid) {
             h("div", { class: "pair" },
                 h("button", { class: "btn", disabled: !value, onclick: () => apply(-value) }, "− Subtract"),
                 h("button", { class: "btn primary", disabled: !value, onclick: () => apply(value) }, "+ Add")),
-            h("button", { class: "btn", disabled: !typed && value === 0, onclick: () => apply(value - scoreOf(board().log, pid)) }, "Set total to " + value.toLocaleString()));
+            h("button", { class: "btn", disabled: !typed && value === 0, onclick: () => apply(value - scoreOf(board().log, pid)) }, "Set total to " + value.toLocaleString()),
+            h("button", { class: "btn", onclick: () => playerSheet(pid) }, "Name, color and direction…"));
     });
 }
 
@@ -385,22 +535,21 @@ function playerSheet(pid) {
     openSheet("Player", () => h("div", { class: "stack" },
         h("label", { class: "field" }, "Name", nameInput(p)),
         h("div", { class: "field" }, "Color", swatches(p)),
-        h("div", { class: "field" }, "Which way the tile faces",
+        h("div", { class: "field" }, "Which way the score faces",
             h("div", { class: "row" }, [[0, "↑ Me"], [90, "→ Left side"], [180, "↓ Across"], [270, "← Right side"]].map(([turn, label]) =>
                 h("button", { class: "btn grow" + (p.turn === turn ? " on" : ""), "aria-pressed": String(p.turn === turn), onclick: () => { p.turn = turn; commit(); redraw(); } }, label)))),
         h("button", { class: "btn", onclick: playersSheet }, "All players…"),
         board().players.length > 1 && h("button", { class: "btn danger", onclick: () => removePlayer(p, closeSheet) }, "Remove player")));
 }
 
+/** Each card turns toward its side of the table. */
 function faceAround() {
-    const b = board();
-    render();
-    const tiles = [...$("board").children];
-    const width = $("board").clientWidth;
-    tiles.forEach((t, i) => {
-        const centre = t.offsetLeft - $("board").offsetLeft + t.offsetWidth / 2;
-        if (t.offsetWidth > width * 0.7) b.players[i].turn = i === 0 && tiles.length > 1 ? 180 : 0;
-        else b.players[i].turn = centre < width / 2 ? 90 : 270;
+    const b = board(), main = $("board");
+    const upright = main.clientHeight >= main.clientWidth;
+    cards.forEach((card, i) => {
+        if (b.players.length === 1) b.players[i].turn = 0;
+        else if (upright) b.players[i].turn = card.offsetTop + card.offsetHeight / 2 < main.clientHeight / 2 ? 180 : 0;
+        else b.players[i].turn = card.offsetLeft + card.offsetWidth / 2 < main.clientWidth / 2 ? 90 : 270;
     });
     commit();
 }
@@ -439,7 +588,7 @@ function playersSheet() {
                     },
                 }, b.players.length >= MAX_PLAYERS ? "12 players is the most" : "+ Add player"),
                 h("div", { class: "pair" },
-                    h("button", { class: "btn", onclick: () => { faceAround(); closeSheet(); toast("Tiles turned"); } }, "Face around table"),
+                    h("button", { class: "btn", onclick: () => { faceAround(); closeSheet(); toast("Scores turned"); } }, "Face around table"),
                     h("button", { class: "btn", onclick: () => { b.players.forEach((p) => (p.turn = 0)); commit(); closeSheet(); } }, "All face me"))),
         ];
     });
@@ -563,7 +712,7 @@ function setupSheet() {
         const b = board();
         return h("div", { class: "stack" },
             h("label", { class: "field" }, "Scoreboard name", h("input", { type: "text", value: b.name, maxLength: 40, autocomplete: "off", oninput: (e) => { b.name = e.target.value.trim() || "Scoreboard"; save(); $("title-text").textContent = b.name; } })),
-            h("label", { class: "field" }, "Points per tap of + or −", h("input", { type: "text", inputMode: "numeric", value: String(b.step), maxLength: 6, onchange: (e) => { b.step = Math.max(1, clamp(Math.abs(Number(e.target.value.replace(/\D/g, ""))))); e.target.value = b.step; commit(); }, oninput: (e) => { const n = parseInt(e.target.value, 10); if (n > 0) { b.step = n; commit(); } } })),
+            h("label", { class: "field" }, "Points for each notch around the circle", h("input", { type: "text", inputMode: "numeric", value: String(b.step), maxLength: 6, onchange: (e) => { b.step = Math.max(1, clamp(Math.abs(Number(e.target.value.replace(/\D/g, ""))))); e.target.value = b.step; commit(); }, oninput: (e) => { const n = parseInt(e.target.value, 10); if (n > 0) { b.step = n; commit(); } } })),
             h("label", { class: "field" }, "Who wins", h("select", { onchange: (e) => { b.lowWins = e.target.value === "low"; commit(); } },
                 h("option", { value: "high", selected: !b.lowWins }, "Highest score"),
                 h("option", { value: "low", selected: b.lowWins }, "Lowest score (golf, hearts)"))),
@@ -633,7 +782,7 @@ function settingsSheet() {
         check("Keep the screen on while playing", "awake"),
         check("Keep showing the last score change", "showLast"),
         h("h2", null, "How to score"),
-        h("p", null, "Tap + or −. Slide up or down on a score to add or take several. Tap a score to type a number. Tap a name to change its color or turn its tile."),
+        h("p", null, "Drag your dot around the circle: clockwise adds, the other way takes away. Keep going for more than one lap. Tap a score or a dot to type a number, or to change a name or color."),
         h("p", { class: "muted" }, "Scores save on this phone as you go and work without internet."),
         h("p", { class: "muted" }, "Privacy. Tally Table uses Google Analytics to count visits and see which features get used, so the app can be improved. You don't need an account, and nothing you type into the app is collected. Your data will never be sold or given away."),
         h("a", { class: "btn", href: "https://buymeacoffee.com/taylordrummond", target: "_blank", rel: "noopener", onclick: () => { track("support_click", { source: "about" }); supportDismiss("acted"); } }, "♥ Support")));
