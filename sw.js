@@ -1,6 +1,6 @@
 // Offline support. Bump VERSION whenever any file below changes.
 const PREFIX = "score-away-";        // only ever delete our own caches: the domain is shared
-const VERSION = PREFIX + "v2";
+const VERSION = PREFIX + "v3";
 const FILES = [
     "./", "index.html", "style.css", "app.js", "manifest.webmanifest",
     "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",

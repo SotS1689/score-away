@@ -10,7 +10,11 @@
     gtag('js', new Date());
     gtag('config', 'G-YW31K785WW');
 </script>
-<script>if (navigator.standalone) document.documentElement.classList.add("installed");</script>
+<script>
+    // phones can only install it, and use it offline, over a secure address
+    if (location.protocol === "http:" && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) location.replace("https:" + location.href.slice(5));
+    if (navigator.standalone) document.documentElement.classList.add("installed");
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Score Away: score keeper for any game</title>
 <meta name="description" content="Keep score for any game, for up to 12 players. Free, works offline, installs on your phone.">
